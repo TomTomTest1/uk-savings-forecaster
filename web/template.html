@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UK household savings forecaster</title>
+<meta name="description" content="Six-month forecast of UK household deposits from Bank of England data, with a back-test you can explore.">
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@4.4.0/plotly-basic.min.js"
+  integrity="sha384-NsjWoGUjeD8u7vUi64XRbTEcZOsKkhPVZaveQXAejKz6/ZdTWSq982f+A0icC3kr"
+  crossorigin="anonymous"></script>
+<style>
+  :root {
+    --page: #f9f9f9; --card: #ffffff; --ink: #191919; --muted: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --accent: #257de0; --outer: #cce3fd; --inner: #84b9f3;
+    --sarimax: #257de0; --prophet: #f47230; --lightgbm: #00b894; --naive: #6a4ce2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --card: #191919; --ink: #efefef; --muted: #9c9c9c;
+      --grid: #303030; --axis: #474747; --accent: #338ced; --outer: #0e3d7e; --inner: #1757ac;
+      --sarimax: #338ced; --prophet: #e76624; --lightgbm: #00a888; --naive: #9887ef;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.2rem; margin: 0 0 4px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  .muted { color: var(--muted); }
+  section { background: var(--card); border: 1px solid var(--grid); border-radius: 8px;
+    padding: 20px; margin-top: 20px; }
+  .headline { font-size: 1.15rem; margin: 20px 0 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 12px 0 4px; }
+  label { color: var(--muted); font-size: .92rem; }
+  select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--axis);
+    border-radius: 6px; padding: 5px 8px; margin-left: 6px; }
+  input[type=range] { width: min(320px, 70vw); accent-color: var(--accent); vertical-align: middle; margin-left: 8px; }
+  output { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chart { height: 380px; }
+  .chart.short { height: 240px; }
+  .result { min-height: 1.6em; margin: 8px 0 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>UK household savings forecaster</h1>
+  <p class="muted" id="asof"></p>
+  <p class="headline" id="headline"></p>
+
+  <section>
+    <h2>The next six months</h2>
+    <p class="muted">Household deposits, £ billions. The axis does not start at zero.</p>
+    <div class="controls">
+      <label>Model <select id="model"></select></label>
+      <label>History <select id="years"><option value="36">3 years</option><option value="60">5 years</option><option value="999">All</option></select></label>
+    </div>
+    <div class="chart" id="forecast"></div>
+  </section>
+
+  <section>
+    <h2>What would it have said at the time?</h2>
+    <p class="muted">Pick a past month. The model saw only data up to that month, and Bank Rate was assumed to stay where it was.</p>
+    <div class="controls">
+      <label>Model <select id="pastmodel"></select></label>
+      <label>Forecast made at <input type="range" id="origin" min="0"> <output id="originlabel"></output></label>
+    </div>
+    <div class="chart" id="past"></div>
+    <p class="result" id="pastresult" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2>Which model was most accurate?</h2>
+    <p class="muted" id="periodnote"></p>
+    <div class="controls">
+      <label>Period <select id="period"><option value="holdout">Holdout</option><option value="selection">Selection</option></select></label>
+      <label>Measure <select id="metric"><option value="rmse">RMSE, £bn</option><option value="mape">MAPE, %</option></select></label>
+      <label><input type="checkbox" id="plain"> Show the plain seasonal naive</label>
+    </div>
+    <div class="chart" id="accuracy"></div>
+    <p class="muted">LightGBM did best in the selection period but fell behind the simple baseline in the holdout, so SARIMAX, the runner-up, is used instead. That switch was made after seeing holdout results to October 2026, so later months are the only clean test of it.</p>
+  </section>
+
+  <section>
+    <h2>What if Bank Rate moves?</h2>
+    <p class="muted">SARIMAX forecast if Bank Rate moves now and stays there. This shows how the two have moved together in the past. It does not show that one causes the other. <span id="ratecaveat"></span></p>
+    <div class="controls">
+      <label>Change in Bank Rate <input type="range" id="rate"> <output id="ratelabel"></output></label>
+    </div>
+    <p class="result" id="rateresult" aria-live="polite"></p>
+    <div class="chart short" id="bankrate"></div>
+  </section>
+
+  <p class="muted" style="margin-top:24px">Source: Bank of England database, series LPMVVIJ (household deposits, not seasonally adjusted) and IUDBEDR (Bank Rate).
+    Method, validation and limitations are in the <a href="https://github.com/TomTomTest1/uk-savings-forecaster">project README</a>.
+    A demonstration project, not financial advice.</p>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const month = iso => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+const bn = value => "£" + Math.round(value).toLocaleString("en-GB") + "bn";
+const COLOUR = { "SARIMAX": "--sarimax", "Prophet": "--prophet", "LightGBM": "--lightgbm",
+  "Seasonal naive + growth": "--naive", "Seasonal naive": "--muted" };
+const CONFIG = { displayModeBar: false, responsive: true };
+const H = DATA.history;
+
+function layout(extra = {}) {
+  const axis = { gridcolor: css("--grid"), linecolor: css("--axis"), zeroline: false, fixedrange: true };
+  return {
+    margin: { l: 64, r: 16, t: 8, b: 40 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: { family: "system-ui, sans-serif", size: 13, color: css("--muted") },
+    hovermode: "x unified", hoverlabel: { bgcolor: css("--card"), font: { color: css("--ink") } },
+    legend: { orientation: "h", y: 1.12, x: 0, font: { color: css("--ink") } },
+    xaxis: { ...axis, showgrid: false, ...extra.xaxis }, yaxis: { ...axis, ...extra.yaxis },
+  };
+}
+
+// The 95% and 80% bands and the forecast line, joined to the last known balance.
+function forecastTraces(dates, start, f) {
+  const band = (level, colour) => [
+    { x: dates, y: [start, ...f["upper_" + level]], mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
+    { x: dates, y: [start, ...f["lower_" + level]], mode: "lines", line: { width: 0 }, fill: "tonexty",
+      fillcolor: css(colour), name: level + "% interval", hoverinfo: "skip" },
+  ];
+  const known = level => f["lower_" + level].every(v => v !== null);
+  return [
+    ...(known(95) ? band(95, "--outer") : []), ...(known(80) ? band(80, "--inner") : []),
+    { x: dates, y: [start, ...f.forecast], mode: "lines+markers", name: "Forecast",
+      line: { color: css("--accent"), width: 2.5 }, marker: { size: 6 }, hovertemplate: "£%{y:,.0f}bn" },
+  ];
+}
+
+const actual = (from, to) => ({ x: H.dates.slice(from, to), y: H.deposits.slice(from, to), mode: "lines",
+  name: "Actual", line: { color: css("--ink"), width: 2 }, hovertemplate: "£%{y:,.0f}bn" });
+const POUNDS = { yaxis: { tickprefix: "£", ticksuffix: "bn", tickformat: ",.0f" }, xaxis: { hoverformat: "%b %Y" } };
+
+function drawForecast() {
+  const n = H.dates.length, from = Math.max(0, n - Number($("years").value));
+  const dates = [H.dates[n - 1], ...DATA.forecast_dates];
+  Plotly.react("forecast", [...forecastTraces(dates, H.deposits[n - 1], DATA.forecasts[$("model").value]),
+    actual(from, n)], layout(POUNDS), CONFIG);
+}
+
+function drawPast() {
+  const origins = Object.keys(DATA.backtest[$("pastmodel").value]);
+  const origin = origins[$("origin").value], f = DATA.backtest[$("pastmodel").value][origin];
+  const at = H.dates.indexOf(origin), last = at + f.forecast.length;
+  $("originlabel").textContent = month(origin);
+  Plotly.react("past", [...forecastTraces(H.dates.slice(at, last + 1), H.deposits[at], f),
+    actual(Math.max(0, at - 24), last + 1)], layout(POUNDS), CONFIG);
+  const k = f.forecast.length - 1, gap = f.forecast[k] - H.deposits[last];
+  const inside = f.lower_80[k] === null ? "" : H.deposits[last] >= f.lower_80[k] && H.deposits[last] <= f.upper_80[k]
+    ? " The actual figure was inside the 80% interval." : " The actual figure was outside the 80% interval.";
+  $("pastresult").textContent = `For ${month(H.dates[last])} it forecast ${bn(f.forecast[k])}. The actual figure was ${bn(H.deposits[last])}, so it was £${Math.abs(gap).toFixed(1)}bn too ${gap > 0 ? "high" : "low"}.${inside}`;
+}
+
+function drawAccuracy() {
+  const period = $("period").value, metric = $("metric").value, a = DATA.accuracy[period];
+  $("periodnote").textContent = period === "holdout"
+    ? `Average error on months from ${a.from} to ${a.to}, which were held back to check the model. Lower is better.`
+    : `Average error on months from ${a.from} to ${a.to}, which were used for the first choice of model. Lower is better.`;
+  const traces = Object.keys(COLOUR).filter(m => m !== "Seasonal naive" || $("plain").checked).map(m => ({
+    x: [1, 2, 3, 4, 5, 6], y: a[metric][m], name: m, mode: "lines+markers", marker: { size: 8 },
+    line: { color: css(COLOUR[m]), width: 2, dash: m.startsWith("Seasonal") ? "dash" : "solid" },
+    hovertemplate: metric === "rmse" ? "£%{y:.1f}bn" : "%{y:.2f}%" }));
+  Plotly.react("accuracy", traces, layout({
+    yaxis: { rangemode: "tozero", tickprefix: metric === "rmse" ? "£" : "", ticksuffix: metric === "rmse" ? "bn" : "%" },
+    xaxis: { title: { text: "Months ahead" }, dtick: 1 } }), CONFIG);
+}
+
+function drawRate() {
+  const s = DATA.scenarios.paths[$("rate").value], flat = DATA.scenarios.paths.find(d => d.change === 0);
+  const now = H.bank_rate.at(-1), diff = s.value - flat.value;
+  $("ratelabel").textContent = s.change === 0 ? "no change" : `${s.change > 0 ? "+" : "−"}${Math.abs(s.change).toFixed(2)} points`;
+  $("rateresult").textContent = `With Bank Rate at ${(now + s.change).toFixed(2)}%, the forecast for ${month(DATA.forecast_dates.at(-1))} is ${bn(s.value)}`
+    + (s.change === 0 ? "." : `, £${Math.abs(diff).toFixed(1)}bn ${diff >= 0 ? "higher" : "lower"} than with no change.`);
+  Plotly.react("bankrate", [{ x: H.dates, y: H.bank_rate, mode: "lines", name: "Bank Rate",
+    line: { color: css("--accent"), width: 2, shape: "hv" }, hovertemplate: "%{y:.2f}%" }],
+    layout({ yaxis: { ticksuffix: "%", rangemode: "tozero", title: { text: "Bank Rate" } }, xaxis: { hoverformat: "%b %Y" } }), CONFIG);
+}
+
+function setup() {
+  const n = H.dates.length, f = DATA.forecasts[DATA.champion];
+  $("asof").textContent = `Bank of England data to ${month(H.dates[n - 1])}. Chosen model: ${DATA.champion}.`;
+  $("headline").innerHTML = `Household deposits were <strong>${bn(H.deposits[n - 1])}</strong> in ${month(H.dates[n - 1])}. The forecast for ${month(DATA.forecast_dates.at(-1))} is <strong>${bn(f.forecast.at(-1))}</strong>, with an 80% interval of ${bn(f.lower_80.at(-1))} to ${bn(f.upper_80.at(-1))}.`;
+  if (DATA.scenarios.p_value > 0.05) $("ratecaveat").textContent = `The estimated effect is too weak to tell apart from zero (p = ${DATA.scenarios.p_value.toFixed(2)}).`;
+  for (const id of ["model", "pastmodel"]) {
+    for (const name of Object.keys(COLOUR)) $(id).add(new Option(name + (name === DATA.champion ? " (chosen)" : ""), name));
+    $(id).value = DATA.champion;
+  }
+  // Leave out the last few origins, where part of the six months has not happened yet.
+  const complete = Object.values(DATA.backtest[DATA.champion]).filter(d => d.forecast.length === 6).length;
+  $("origin").max = complete - 1; $("origin").value = complete - 1;
+  $("rate").min = 0; $("rate").max = DATA.scenarios.paths.length - 1;
+  $("rate").value = DATA.scenarios.paths.findIndex(d => d.change === 0);
+  const draw = { model: drawForecast, years: drawForecast, pastmodel: drawPast, origin: drawPast,
+    period: drawAccuracy, metric: drawAccuracy, plain: drawAccuracy, rate: drawRate };
+  for (const [id, fn] of Object.entries(draw)) $(id).addEventListener("input", fn);
+  const all = () => { drawForecast(); drawPast(); drawAccuracy(); drawRate(); };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", all);
+  all();
+}
+setup();
+</script>
+</body>
+</html>
