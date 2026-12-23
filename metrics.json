@@ -1,0 +1,125 @@
+{
+  "data_to": "2026-10-31",
+  "series": {
+    "deposits": "LPMVVIJ",
+    "bank_rate": "IUDBEDR"
+  },
+  "chosen_model": "SARIMAX",
+  "selection": {
+    "LightGBM": {
+      "mape": 0.823,
+      "rmse": 18.24
+    },
+    "SARIMAX": {
+      "mape": 0.884,
+      "rmse": 19.091
+    },
+    "Seasonal naive + growth": {
+      "mape": 0.982,
+      "rmse": 21.023
+    },
+    "Prophet": {
+      "mape": 1.534,
+      "rmse": 31.618
+    },
+    "Seasonal naive": {
+      "mape": 4.68,
+      "rmse": 84.515
+    }
+  },
+  "holdout": {
+    "SARIMAX": {
+      "mape": 0.419,
+      "rmse": 10.023
+    },
+    "Prophet": {
+      "mape": 0.661,
+      "rmse": 16.132
+    },
+    "Seasonal naive + growth": {
+      "mape": 0.714,
+      "rmse": 17.284
+    },
+    "LightGBM": {
+      "mape": 0.942,
+      "rmse": 23.204
+    },
+    "Seasonal naive": {
+      "mape": 4.058,
+      "rmse": 82.111
+    }
+  },
+  "holdout_coverage": {
+    "LightGBM": {
+      "coverage_80": 73.1,
+      "width_80": 51.9,
+      "coverage_95": 99.0,
+      "width_95": 105.0
+    },
+    "Prophet": {
+      "coverage_80": 99.5,
+      "width_80": 94.0,
+      "coverage_95": 100.0,
+      "width_95": 149.1
+    },
+    "SARIMAX": {
+      "coverage_80": 97.5,
+      "width_80": 52.4,
+      "coverage_95": 100.0,
+      "width_95": 101.2
+    },
+    "Seasonal naive": {
+      "coverage_80": 100.0,
+      "width_80": 260.8,
+      "coverage_95": 100.0,
+      "width_95": 397.9
+    },
+    "Seasonal naive + growth": {
+      "coverage_80": 87.1,
+      "width_80": 60.5,
+      "coverage_95": 100.0,
+      "width_95": 107.3
+    }
+  },
+  "scenarios_gbp_bn": {
+    "p_value": 0.497,
+    "paths": [
+      {
+        "change": -1.0,
+        "value": 2135.9
+      },
+      {
+        "change": -0.75,
+        "value": 2134.8
+      },
+      {
+        "change": -0.5,
+        "value": 2133.7
+      },
+      {
+        "change": -0.25,
+        "value": 2132.6
+      },
+      {
+        "change": 0.0,
+        "value": 2131.6
+      },
+      {
+        "change": 0.25,
+        "value": 2130.5
+      },
+      {
+        "change": 0.5,
+        "value": 2129.4
+      },
+      {
+        "change": 0.75,
+        "value": 2128.3
+      },
+      {
+        "change": 1.0,
+        "value": 2127.3
+      }
+    ]
+  }
+}
